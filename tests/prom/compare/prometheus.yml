@@ -1,0 +1,4 @@
+# Prometheus of the comparison. It scrapes nothing: all its data comes
+# from the promtool backfill of the files that generate.py writes.
+global: {}
+scrape_configs: []

@@ -63,4 +63,4 @@ git diff --stat <base tag> fork -- . ':!src/prom' ':!tests/prom' ':!tests/prom_*
 3. `cargo hack clippy --each-feature -- -D warnings` passes.
 4. `cargo test prom` passes.
 5. The `git diff --stat` command above shows only the files in the table.
-6. `docker compose -f docker-compose-prom-test.yaml up --build --exit-code-from checks` exits with 0. Then run `docker compose -f docker-compose-prom-test.yaml down -v`. See [tests/prom/README.md](tests/prom/README.md).
+6. `docker compose -f docker-compose-prom-test.yaml up --build --exit-code-from checks` exits with 0. This includes the comparison with Prometheus. Then run `docker compose -f docker-compose-prom-test.yaml down -v`. See [tests/prom/README.md](tests/prom/README.md).

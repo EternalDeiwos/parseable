@@ -1,0 +1,81 @@
+# Queries that compare.py sends to Parseable and to Prometheus.
+#
+# One query on each line. compare.py runs each query as an instant query
+# at the end of the data, and as a range query over the last hour at a
+# 15-second step. A line that starts with "instant: " or "range: " runs in
+# that mode only. Each selector must select only `cmp_` metrics: the other
+# metrics of the stream are not in Prometheus.
+
+# The same data on both sides: series and samples of each metric, and raw samples
+count by (__name__) ({__name__=~"cmp_.+"})
+sum(count_over_time(cmp_requests_total[2h]))
+sum(count_over_time(cmp_temperature[2h]))
+sum(count_over_time(cmp_queue_depth[2h]))
+sum(count_over_time(cmp_late_gauge[2h]))
+instant: cmp_temperature{guild="9001",zone="x"}[1m]
+instant: cmp_requests_total{route="/a"}[1m]
+
+# Two metrics with the same labels after a function drops __name__
+sum(count_over_time({__name__=~"cmp_.+"}[2h]))
+
+# Selectors
+cmp_temperature
+cmp_temperature{guild=~"900.",zone!="y"}
+{__name__=~"cmp_.+"}
+cmp_queue_depth
+
+# Rates over the counter reset
+rate(cmp_requests_total[5m])
+irate(cmp_requests_total[1m])
+increase(cmp_requests_total[10m])
+resets(cmp_requests_total[30m])
+delta(cmp_temperature[10m])
+
+# Functions over time
+avg_over_time(cmp_temperature[10m])
+max_over_time(cmp_queue_depth[15m])
+min_over_time(cmp_temperature[5m])
+count_over_time(cmp_requests_total[5m])
+quantile_over_time(0.9, cmp_temperature[10m])
+stddev_over_time(cmp_temperature[10m])
+last_over_time(cmp_queue_depth[10m])
+changes(cmp_queue_depth[30m])
+
+# Aggregations
+sum by (guild) (rate(cmp_requests_total[5m]))
+avg without (zone) (cmp_temperature)
+min by (guild) (cmp_temperature)
+max(cmp_queue_depth)
+count by (route) (cmp_requests_total)
+topk(2, cmp_temperature)
+quantile by (guild) (0.5, cmp_temperature)
+
+# Binary operators
+cmp_temperature > 22
+cmp_temperature > bool 22
+cmp_temperature * on (guild) group_left sum by (guild) (cmp_queue_depth)
+rate(cmp_requests_total[5m]) / ignoring (route) group_left sum without (route) (rate(cmp_requests_total[5m]))
+sum(cmp_temperature) - scalar(count(cmp_temperature))
+
+# Set operators
+cmp_temperature and on (guild) cmp_queue_depth
+cmp_temperature or cmp_queue_depth
+cmp_temperature unless on (guild) cmp_queue_depth
+
+# Modifiers, absent, subquery, scalar, and labels
+cmp_temperature offset 10m
+cmp_temperature @ end()
+absent(cmp_queue_depth{guild="9002"})
+absent(cmp_nonexistent)
+max_over_time(rate(cmp_requests_total[5m])[30m:1m])
+scalar(sum(cmp_queue_depth))
+1 + 2 * 3
+timestamp(cmp_queue_depth)
+label_replace(cmp_temperature, "g", "$1", "guild", "(.*)")
+sort_desc(sum by (guild) (cmp_temperature))
+
+# The "recent metrics" query of Grafana Drilldown (unless with offset).
+# Without on (__name__), the match ignores __name__, so the first form is
+# empty at the end of the data on both servers.
+group by (__name__) ({__name__=~"cmp_.+"}) unless group by (__name__) ({__name__=~"cmp_.+"} offset 30m)
+group by (__name__) ({__name__=~"cmp_.+"}) unless on (__name__) group by (__name__) ({__name__=~"cmp_.+"} offset 30m)

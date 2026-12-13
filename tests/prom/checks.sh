@@ -41,6 +41,19 @@ wait_for() {
     done
 }
 
+# wait_persisted: waits until the staging directory of Parseable holds no
+# data file of the stream, at most 180 seconds. Parseable moves new rows to
+# the store at the next minute and the next upload. A query during that move
+# can miss the rows or read them two times (a race in Parseable, not in the
+# scope), so the checks run after it.
+wait_persisted() {
+    local deadline=$((SECONDS + 180))
+    while find /parseable-staging/$STREAM -type f \( -name '*.arrows*' -o -name '*.parquet' \) 2>/dev/null | grep -q .; do
+        ((SECONDS < deadline)) || { echo "FAIL  the rows of $STREAM stay in staging"; exit 1; }
+        sleep 1
+    done
+}
+
 # ---------------------------------------------------------------------------
 # Requests
 
@@ -141,6 +154,7 @@ jq -n --arg t1 "$T1" --arg t2 "$T2" --arg t3 "$T3" '
 STATUS=$(curl -s -o "$WORK/body" -w '%{http_code}' -u "$ADMIN" -H "X-P-Stream: $STREAM" \
     -H 'Content-Type: application/json' --data-binary @"$WORK/metrics.json" "$PARSEABLE/v1/metrics")
 check "ingest OTel metrics through /v1/metrics" status_is 200
+wait_persisted
 
 ALICE=$(token grafana alice)
 BOB=$(token grafana bob)
@@ -339,6 +353,10 @@ check 'dana: /api/ds/query {__name__=~".+"} gives 9 series' \
 STATUS=$(curl -s -o "$WORK/body" -w '%{http_code}' -b "$jar" -G --data-urlencode 'query=sum(guild_items)' \
     "$GRAFANA/api/datasources/proxy/uid/$DS_UID/api/v1/query")
 check "dana: data source proxy sum(guild_items) is 1042" eval 'status_is 200 && single_value 1042'
+
+# The comparison with Prometheus runs last: its series would change the
+# expected numbers of the checks above.
+python3 /usr/local/compare/compare.py /data || FAILED=1
 
 if ((FAILED)); then
     echo "RESULT: FAIL"

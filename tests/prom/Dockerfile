@@ -23,7 +23,8 @@ CMD ["/usr/bin/parseable"]
 
 FROM docker.io/debian:bookworm-20261123-slim AS checks
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl jq \
+    && apt-get install -y --no-install-recommends ca-certificates curl jq python3 \
     && rm -rf /var/lib/apt/lists/*
+COPY tests/prom/compare /usr/local/compare
 COPY tests/prom/checks.sh /usr/local/bin/checks.sh
 CMD ["bash", "/usr/local/bin/checks.sh"]

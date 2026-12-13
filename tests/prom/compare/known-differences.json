@@ -1,0 +1,32 @@
+[
+  {
+    "query": "sum(count_over_time({__name__=~\"cmp_.+\"}[2h]))",
+    "kind": "error",
+    "cause": "engine: promql-rs refuses two series with one label set only in a result vector; Prometheus refuses them also below an aggregation"
+  },
+  {
+    "query": "quantile_over_time(0.9, cmp_temperature[10m])",
+    "kind": "unsupported",
+    "cause": "engine: quantile_over_time is not implemented in promql-rs"
+  },
+  {
+    "query": "topk(2, cmp_temperature)",
+    "kind": "unsupported",
+    "cause": "engine: topk is not implemented in promql-rs"
+  },
+  {
+    "query": "quantile by (guild) (0.5, cmp_temperature)",
+    "kind": "unsupported",
+    "cause": "engine: the quantile aggregation is not implemented in promql-rs"
+  },
+  {
+    "query": "sum(cmp_temperature) - scalar(count(cmp_temperature))",
+    "kind": "unsupported",
+    "cause": "engine: scalar() is implemented in promql-rs only as the outermost function"
+  },
+  {
+    "query": "max_over_time(rate(cmp_requests_total[5m])[30m:1m])",
+    "kind": "unsupported",
+    "cause": "engine: subqueries are not implemented in promql-rs"
+  }
+]

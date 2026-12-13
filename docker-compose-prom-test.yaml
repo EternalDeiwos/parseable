@@ -52,6 +52,7 @@ services:
       RUST_LOG: warn,parseable::prom=debug
     volumes:
       - ./tests/prom/policy.json:/etc/parseable/prom-policy.json:ro
+      - parseable-staging:/parseable/staging
     depends_on:
       keycloak:
         condition: service_healthy
@@ -92,15 +93,90 @@ services:
       timeout: 5s
       retries: 60
 
+  # Writes the comparison data for Prometheus and Parseable, with times
+  # relative to one captured end time. The service stays up after it writes
+  # the data, because `--exit-code-from` stops the stack when any service
+  # exits.
+  compare-data:
+    build:
+      context: .
+      dockerfile: tests/prom/Dockerfile
+      target: checks
+    init: true
+    command:
+      - sh
+      - -c
+      - python3 /usr/local/compare/generate.py /data && exec sleep infinity
+    volumes:
+      - compare-data:/data
+    healthcheck:
+      test: ["CMD", "test", "-f", "/data/meta.json"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+  # Prometheus with all comparison series.
+  prometheus:
+    image: docker.io/prom/prometheus:v3.16.0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        promtool tsdb create-blocks-from openmetrics /data/all.om /prometheus &&
+        exec prometheus --config.file=/etc/prometheus/compare.yml --storage.tsdb.path=/prometheus
+    volumes:
+      - compare-data:/data:ro
+      - ./tests/prom/compare/prometheus.yml:/etc/prometheus/compare.yml:ro
+    depends_on:
+      compare-data:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9090/-/ready"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  # Prometheus with only the comparison series of guild 9001: the grant of
+  # user A.
+  prometheus-guild:
+    image: docker.io/prom/prometheus:v3.16.0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        promtool tsdb create-blocks-from openmetrics /data/guild-9001.om /prometheus &&
+        exec prometheus --config.file=/etc/prometheus/compare.yml --storage.tsdb.path=/prometheus
+    volumes:
+      - compare-data:/data:ro
+      - ./tests/prom/compare/prometheus.yml:/etc/prometheus/compare.yml:ro
+    depends_on:
+      compare-data:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9090/-/ready"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
   checks:
     build:
       context: .
       dockerfile: tests/prom/Dockerfile
       target: checks
+    volumes:
+      - compare-data:/data:ro
+      # The checks wait until Parseable moves new rows out of staging.
+      - parseable-staging:/parseable-staging:ro
     depends_on:
+      prometheus:
+        condition: service_healthy
+      prometheus-guild:
+        condition: service_healthy
       keycloak:
         condition: service_healthy
       parseable:
         condition: service_healthy
       grafana:
         condition: service_healthy
+
+volumes:
+  compare-data:
+  parseable-staging:

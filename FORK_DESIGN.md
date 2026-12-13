@@ -1,6 +1,6 @@
 # POC design: a claim-filtered Prometheus query scope in a Parseable fork
 
-Status: proof of concept of 2026-12-13 on the branch `prom-poc`. The scope works for `query`, `query_range`, the label endpoints, and the Grafana data source. The integration test in `tests/prom` passes. Sections that changed after the first draft say so.
+Status: proof of concept of 2026-12-13 on the branch `fork`. The scope works for `query`, `query_range`, the label endpoints, and the Grafana data source. The integration test in `tests/prom` passes, and the comparison with Prometheus meets spike criteria 2 and 3 (see "Stages"). Sections that changed after the first draft say so.
 
 ## Context
 
@@ -296,9 +296,10 @@ With a policy path, the server stops at startup in three cases:
 ## Risks
 
 - **Engine revision.** The fork uses `promql-rs` at `ce7e57edc53008add0fc535bc8f4eea3ad060858` (HEAD on 2026-12-13). It compiles with DataFusion 56.0.0, and `cargo tree -i datafusion` shows one version.
-- **`promql-rs` is not mature.** Its first commit is from 2026-08-28. It has no release and is not on crates.io. Its README says: "Neither the engine nor the parser is complete." It passes 790 of 1,056 conformance tests. Its API changes without a compatible alias.
+- **`promql-rs` is not mature.** Its first commit is from 2026-08-28. It has no release and is not on crates.io. Its README says: "Neither the engine nor the parser is complete." It passes 790 of 1,056 conformance tests. Its API changes without a compatible alias. The comparison with Prometheus found these gaps of the engine: `topk`, `quantile`, `quantile_over_time`, subqueries, and `scalar()` inside an expression are not implemented. Two series with one label set below an aggregation give a result where Prometheus gives an error. `tests/prom/compare/known-differences.json` holds the current list.
+- **Staging race in Parseable.** While Parseable moves new rows to the store, a query can miss them or read them two times. The SQL endpoint of Parseable shows the same race. The adapter keeps one sample for each time of a series. Thus a double read does not change a result, but a missed row does. The integration test waits until staging is empty.
 - **Build.** The parser adds the grmtools crates. The dependency tree must hold only one `datafusion`. An upgrade of DataFusion in one project blocks the fork until the other project follows.
-- **Series identity.** One label set can get two hashes, for example with an explicit empty attribute. The fallback is to group by labels only.
+- **Series identity.** One label set can get two hashes, for example with an explicit empty attribute. The adapter groups by label set, so this does not split a series.
 - **Names with dots.** Label columns keep dots. For metric names this is not verified. Queries then need the quoted form `{"name"}`.
 - **Memory.** The adapter holds all samples of a window in memory, outside the memory pool of Parseable.
 - **Drilldown.** Its query for recent metrics uses `unless` with `offset`. No test of the engine covers this combination.
@@ -322,6 +323,12 @@ The total is 14 work days. The spike passes when all three criteria are true:
 
 A failure of criterion 1 or 2 stops the approach.
 
+Results of 2026-12-13, with `promql-rs` at `ce7e57e` and Prometheus 3.16.0:
+
+1. Met. `cargo tree -i datafusion` shows only 56.0.0.
+2. Met for the supported queries. The comparison in `tests/prom/compare` runs 52 queries for the admin and for user A. Each query runs as an instant query and as a range query. 180 answers are equal. 24 answers differ, for 6 queries, and all 6 causes are in the engine. No difference comes from the adapter. For user A, the second Prometheus holds only the series of guild 9001. Thus the comparison also proves that the filtered answers are equal to Prometheus over the granted series.
+3. Met. The median of 7 range queries of one hour at a 15-second step is about 0.05 seconds in the debug build of Parseable. In Prometheus, it is about 0.002 seconds. The data is small: 14 series and 3665 samples. Nobody measured a release build or a large stream.
+
 ## Verification
 
 **Unit tests**
@@ -341,7 +348,7 @@ A failure of criterion 1 or 2 stops the approach.
 
 **Grafana.** "Save & test" passes. Explore shows a `rate` query. Drilldown lists only granted metrics and their label values.
 
-**Integration test.** `docker compose -f docker-compose-prom-test.yaml up --build --exit-code-from checks` runs Keycloak, Parseable, Grafana, and the script `tests/prom/checks.sh`. The script covers the end-to-end tests above with the data of `tests/prom/README.md`, and the login and the queries through Grafana. Drilldown and the comparison with a Prometheus server are not part of it.
+**Integration test.** `docker compose -f docker-compose-prom-test.yaml up --build --exit-code-from checks` runs Keycloak, Parseable, Grafana, and the script `tests/prom/checks.sh`. The script covers the end-to-end tests above with the data of `tests/prom/README.md`, and the login and the queries through Grafana. A second phase compares 52 queries with Prometheus. The Drilldown UI is not part of it, but its query for recent metrics is.
 
 ## Open questions
 
