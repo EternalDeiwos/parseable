@@ -48,6 +48,7 @@ pub mod otel;
 pub mod otel_generator;
 pub mod parseable;
 pub mod prism;
+pub mod prom;
 pub mod query;
 pub mod rbac;
 mod response;

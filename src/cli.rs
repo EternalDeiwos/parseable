@@ -639,6 +639,9 @@ pub struct Options {
     #[command(flatten)]
     pub oidc: Option<OidcConfig>,
 
+    #[command(flatten)]
+    pub prom: crate::prom::PromOptions,
+
     #[arg(long, env = "P_MS_CLARITY_TAG", help = "Tag for MS Clarity")]
     pub ms_clarity_tag: Option<String>,
 

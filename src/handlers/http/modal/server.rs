@@ -84,6 +84,7 @@ impl ParseableServer for Server {
     fn configure_routes(config: &mut web::ServiceConfig) {
         // there might be a bug in the configure routes method
         config
+            .configure(crate::prom::configure)
             .service(
                 web::scope(&base_path())
                     .service(Self::get_query_factory())
