@@ -263,3 +263,12 @@ kafka = [
 inherits = "release"
 lto = "fat"
 codegen-units = 1
+
+# Fork: PromQL engine and parser for `src/prom`. See FORK.md.
+[dependencies.promql-engine]
+git = "https://github.com/prometheus-community/promql-rs"
+rev = "ce7e57edc53008add0fc535bc8f4eea3ad060858"
+
+[dependencies.promql-parser]
+git = "https://github.com/prometheus-community/promql-rs"
+rev = "ce7e57edc53008add0fc535bc8f4eea3ad060858"
