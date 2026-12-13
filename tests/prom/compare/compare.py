@@ -6,8 +6,8 @@ queries.txt on both servers, and compares the answers:
 
 - admin: Parseable with the token of user D (allow-all) against the
   Prometheus server that holds all series;
-- user_a: Parseable with the token of user A (guild 9001) against the
-  Prometheus server that holds only the series with guild="9001".
+- user_a: Parseable with the token of user A (guild 1234567890123456788) against the
+  Prometheus server that holds only the series with guild="1234567890123456788".
 
 A difference that is not in known-differences.json fails the run. A listed
 difference that does not occur also fails the run. See tests/prom/README.md,
@@ -41,7 +41,7 @@ METRICS = ["cmp_requests_total", "cmp_temperature", "cmp_queue_depth", "cmp_late
 # Prometheus then refuses two series with one label set.
 SERIES_QUERY = " + ".join(f"count(count_over_time({m}[2h]))" for m in METRICS)
 SAMPLES_QUERY = " + ".join(f"sum(count_over_time({m}[2h]))" for m in METRICS)
-RAW_QUERY = 'cmp_temperature{guild="9001",zone="x"}'
+RAW_QUERY = 'cmp_temperature{guild="1234567890123456788",zone="x"}'
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEYCLOAK = os.environ.get("KEYCLOAK", "http://keycloak:8080")

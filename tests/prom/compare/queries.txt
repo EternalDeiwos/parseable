@@ -12,7 +12,7 @@ sum(count_over_time(cmp_requests_total[2h]))
 sum(count_over_time(cmp_temperature[2h]))
 sum(count_over_time(cmp_queue_depth[2h]))
 sum(count_over_time(cmp_late_gauge[2h]))
-instant: cmp_temperature{guild="9001",zone="x"}[1m]
+instant: cmp_temperature{guild="1234567890123456788",zone="x"}[1m]
 instant: cmp_requests_total{route="/a"}[1m]
 
 # Two metrics with the same labels after a function drops __name__
@@ -20,7 +20,7 @@ sum(count_over_time({__name__=~"cmp_.+"}[2h]))
 
 # Selectors
 cmp_temperature
-cmp_temperature{guild=~"900.",zone!="y"}
+cmp_temperature{guild=~"12345678901234567..",zone!="y"}
 {__name__=~"cmp_.+"}
 cmp_queue_depth
 
@@ -65,7 +65,7 @@ cmp_temperature unless on (guild) cmp_queue_depth
 # Modifiers, absent, subquery, scalar, and labels
 cmp_temperature offset 10m
 cmp_temperature @ end()
-absent(cmp_queue_depth{guild="9002"})
+absent(cmp_queue_depth{guild="1234567890123456789"})
 absent(cmp_nonexistent)
 max_over_time(rate(cmp_requests_total[5m])[30m:1m])
 scalar(sum(cmp_queue_depth))

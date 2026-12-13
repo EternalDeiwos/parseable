@@ -13,6 +13,8 @@ Run both commands from the root of the repository. The first command exits with 
 
 The output of the service `checks` has one line for each check, `PASS` or `FAIL`. The comparison adds one line for each query, mode, and user, then the lines `DATA`, `TIMING`, and `COMPARE`. The last line is `RESULT: PASS` or `RESULT: FAIL`. To see only these lines, add `--attach checks` to the first command.
 
+To use the scope by hand from a remote browser, see [live/README.md](live/README.md). The live stack uses the same compose file and realm.
+
 ## Services
 
 | Service | Image | Purpose |
@@ -22,7 +24,7 @@ The output of the service `checks` has one line for each check, `PASS` or `FAIL`
 | `grafana` | `grafana/grafana:13.2.7` | OAuth login with Keycloak, and a Prometheus data source with "Forward OAuth Identity" |
 | `compare-data` | Built from `tests/prom/Dockerfile`, target `checks` | Runs `compare/generate.py` one time, then stays up |
 | `prometheus` | `prom/prometheus:v3.16.0` | Prometheus with all comparison series |
-| `prometheus-guild` | `prom/prometheus:v3.16.0` | Prometheus with only the comparison series of guild 9001 |
+| `prometheus-guild` | `prom/prometheus:v3.16.0` | Prometheus with only the comparison series of guild A |
 | `checks` | Built from `tests/prom/Dockerfile`, target `checks` | Runs `checks.sh` with `curl` and `jq`, then `compare/compare.py` |
 
 No service publishes a port to the host. All addresses are names in the Compose network, for example `http://keycloak:8080`. Keycloak uses the same name as its issuer (`KC_HOSTNAME`), so the tokens of Grafana and of the checks have the same `iss`.
@@ -57,28 +59,37 @@ The realm defines the realm role `metrics-admin`. The clients `grafana`, `prom-e
 
 | User | Password | `active_guild` | Realm roles |
 |---|---|---|---|
-| `alice` (user A) | `test` | `9001` | `default-roles-prom-test` |
-| `bob` (user B) | `test` | `9002` | `default-roles-prom-test` |
+| `alice` (user A) | `test` | guild A | `default-roles-prom-test` |
+| `bob` (user B) | `test` | guild B | `default-roles-prom-test` |
 | `carol` (user C) | `test` | none | `default-roles-prom-test` |
 | `dana` (user D) | `test` | none | `default-roles-prom-test`, `metrics-admin` |
+| `erin` | `test` | `1234567890123456790` | `default-roles-prom-test` |
 
 The admin of Keycloak is `admin` with the password `admin`.
 
 ## Data
 
+The guild IDs are Discord snowflakes: unsigned 64-bit integers, sent as string attributes. The two IDs differ only in the last digit, and both are above 2^53. A conversion to a float anywhere makes them equal, and then the checks fail.
+
+| Name | Guild ID |
+|---|---|
+| Guild A | `1234567890123456788` |
+| Guild B | `1234567890123456789` |
+
+
 `checks.sh` captures the time one time, then sends OTLP JSON to `POST /v1/metrics` with the header `X-P-Stream: prom_metrics`. All sample times are relative to the captured time: 10 minutes, 5 minutes, and 1 minute before it.
 
 | Metric | Type | Series and value at the last sample |
 |---|---|---|
-| `guild_items` | gauge | `guild=9001,host=a` 10, `guild=9001,host=b` 5, `guild=9002,host=a` 20, `guild=9002,host=b` 7, `host=a` (no guild) 1000 |
-| `guild_uploads_total` | sum | `guild=9001` 3, `guild=9002` 30, no guild 300 |
+| `guild_items` | gauge | `guild=A,host=a` 10, `guild=A,host=b` 5, `guild=B,host=a` 20, `guild=B,host=b` 7, `host=a` (no guild) 1000 |
+| `guild_uploads_total` | sum | `guild=A` 3, `guild=B` 30, no guild 300 |
 
-The resource attribute `service.name` makes Parseable add the labels `job` and `instance`, and the series `target_info`, which has no guild. A sum over the series of guild 9001 is 15 items and 3 uploads. A leak of another series into an aggregate changes these numbers.
+The resource attribute `service.name` makes Parseable add the labels `job` and `instance`, and the series `target_info`, which has no guild. A sum over the series of guild A is 15 items and 3 uploads. A leak of another series into an aggregate changes these numbers.
 
 ## Checks
 
 1. Direct path: `query` and `query_range` for users A and B return series of their own guild only, and the results are different.
-2. User A cannot widen the grant with `{guild="9002"}`, `{guild=~".*"}`, `{guild!="9001"}`, `{__name__=~".+"}`, `count by (guild) (...)`, `or`, `sum`, and `count`.
+2. User A cannot widen the grant with `{guild="<B>"}`, `{guild=~".*"}`, `{guild!="<A>"}`, `{__name__=~".+"}`, `count by (guild) (...)`, `or`, `sum`, and `count`.
 3. User C gets HTTP 200 with an empty result. No token, Parseable basic credentials, a changed payload, a wrong audience, an ID token, and an expired token give 401.
 4. `labels`, `label/guild/values`, `label/__name__/values`, `series`, and `metadata` for user A show no other guild and no metric without a grant.
 5. The same token on the SQL query endpoint and on the stream list of Parseable gives 401.
@@ -102,17 +113,17 @@ The comparison runs after the checks above, because its series change their expe
 
 | Metric | Series | Content |
 |---|---|---|
-| `cmp_requests_total` | `guild` 9001 and 9002, `route` `/a` and `/b`, and one series without guild | A counter. Two series reset in the middle. |
-| `cmp_temperature` | `guild` 9001 and 9002, `zone` `x` and `y`, and one series without guild | A gauge with decimals |
-| `cmp_queue_depth` | `guild` 9001 and 9002 | A gauge. The series of guild 9002 stops 25 minutes before the end. |
-| `cmp_late_gauge` | `guild` 9001 and 9002 | A gauge that starts 20 minutes before the end |
+| `cmp_requests_total` | `guild` A and B, `route` `/a` and `/b`, and one series without guild | A counter. Two series reset in the middle. |
+| `cmp_temperature` | `guild` A and B, `zone` `x` and `y`, and one series without guild | A gauge with decimals |
+| `cmp_queue_depth` | `guild` A and B | A gauge. The series of guild B stops 25 minutes before the end. |
+| `cmp_late_gauge` | `guild` A and B | A gauge that starts 20 minutes before the end |
 
 The sample times of a series have an offset of 0, 250, 500, or 750 ms. These offsets are exact in binary, so both servers store the same milliseconds.
 
 The generator writes three forms of the same model:
 
 - `all.om`: OpenMetrics text. `promtool tsdb create-blocks-from openmetrics` makes blocks from it before Prometheus starts.
-- `guild-9001.om`: only the series with `guild="9001"`, for the second Prometheus.
+- `guild-a.om`: only the series of guild A, for the second Prometheus.
 - `otlp-NNN.json`: OTLP JSON, which `compare.py` sends to `POST /v1/metrics` of Parseable.
 
 Both sides get the same names and labels: the OTLP data has no resource attributes, so Parseable adds no `job`, `instance`, or `target_info`. promtool adds no label. The comparison normalizes nothing except the order of the series in a result.
@@ -124,7 +135,7 @@ Both sides get the same names and labels: the OTLP data has no resource attribut
 | Name | Parseable | Prometheus |
 |---|---|---|
 | `admin` | Token of user D (allow-all) | `prometheus`, all series |
-| `user_a` | Token of user A (guild 9001) | `prometheus-guild`, only the series of guild 9001 |
+| `user_a` | Token of user A (guild A) | `prometheus-guild`, only the series of guild A |
 
 Two answers are equal when they have the same status, the same result type, the same label sets, and the same timestamps. Values are equal within a relative tolerance of 1e-9 (`REL_TOL` in `compare.py`). NaN is equal to NaN. When both servers refuse a query, the answers are equal. The summary line counts the equal answers that are empty on both sides, and the answers that both servers refuse.
 

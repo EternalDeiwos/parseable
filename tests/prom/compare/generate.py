@@ -11,7 +11,7 @@ Usage: generate.py OUTPUT_DIR
 Outputs:
   meta.json          the end time, the start time, and the series count
   all.om             all series, OpenMetrics text for promtool
-  guild-9001.om      only the series with guild="9001" (the grant of user A)
+  guild-a.om         only the series with guild=GUILD_A (the grant of user A)
   otlp-NNN.json      all series as OTLP JSON for POST /v1/metrics of Parseable
 """
 
@@ -21,6 +21,10 @@ import os
 import sys
 import time
 
+# Two Discord guild IDs (snowflakes) that differ only in the last digit.
+# Both are above 2**53, so a float conversion anywhere makes them equal.
+GUILD_A = "1234567890123456788"
+GUILD_B = "1234567890123456789"
 STEP_MS = 15_000
 SPAN_MS = 75 * 60_000  # One hour of range query, plus room for windows and offsets
 POINTS_PER_REQUEST = 2_000
@@ -43,10 +47,10 @@ def series_model(start_ms, end_ms):
     # A counter with one reset in two of its series, and one series without
     # guild.
     requests = [
-        ({"guild": "9001", "route": "/a"}, True),
-        ({"guild": "9001", "route": "/b"}, False),
-        ({"guild": "9002", "route": "/a"}, False),
-        ({"guild": "9002", "route": "/b"}, False),
+        ({"guild": GUILD_A, "route": "/a"}, True),
+        ({"guild": GUILD_A, "route": "/b"}, False),
+        ({"guild": GUILD_B, "route": "/a"}, False),
+        ({"guild": GUILD_B, "route": "/b"}, False),
         ({"route": "/a"}, True),
     ]
     for k, (labels, reset) in enumerate(requests):
@@ -61,10 +65,10 @@ def series_model(start_ms, end_ms):
 
     # A gauge with decimals.
     temperature = [
-        {"guild": "9001", "zone": "x"},
-        {"guild": "9001", "zone": "y"},
-        {"guild": "9002", "zone": "x"},
-        {"guild": "9002", "zone": "y"},
+        {"guild": GUILD_A, "zone": "x"},
+        {"guild": GUILD_A, "zone": "y"},
+        {"guild": GUILD_B, "zone": "x"},
+        {"guild": GUILD_B, "zone": "y"},
         {"zone": "x"},
     ]
     for k, labels in enumerate(temperature):
@@ -74,16 +78,16 @@ def series_model(start_ms, end_ms):
         ]
         out.append(("cmp_temperature", "gauge", labels, points))
 
-    # A gauge whose guild-9002 series stops 25 minutes before the end, to
+    # A gauge whose GUILD_B series stops 25 minutes before the end, to
     # compare the lookback and staleness of both servers.
-    for k, guild in enumerate(["9001", "9002"]):
-        last = end_ms if guild == "9001" else end_ms - 25 * 60_000
+    for k, guild in enumerate([GUILD_A, GUILD_B]):
+        last = end_ms if guild == GUILD_A else end_ms - 25 * 60_000
         points = [(t, float((i * (k + 3)) % 17)) for i, t in enumerate(grid(500, last_ms=last))]
         out.append(("cmp_queue_depth", "gauge", {"guild": guild}, points))
 
     # A gauge that starts 20 minutes before the end: the "recent metrics"
     # query of Grafana Drilldown finds it.
-    for k, guild in enumerate(["9001", "9002"]):
+    for k, guild in enumerate([GUILD_A, GUILD_B]):
         points = [
             (t, float(i % 10 + k))
             for i, t in enumerate(grid(0, first_ms=end_ms - 20 * 60_000))
@@ -149,8 +153,8 @@ def main():
     model = series_model(start_ms, end_ms)
     with open(os.path.join(out_dir, "all.om"), "w") as f:
         f.write(openmetrics(model))
-    with open(os.path.join(out_dir, "guild-9001.om"), "w") as f:
-        f.write(openmetrics([s for s in model if s[2].get("guild") == "9001"]))
+    with open(os.path.join(out_dir, "guild-a.om"), "w") as f:
+        f.write(openmetrics([s for s in model if s[2].get("guild") == GUILD_A]))
     for n, request in enumerate(otlp_requests(model)):
         with open(os.path.join(out_dir, f"otlp-{n:03d}.json"), "w") as f:
             json.dump(request, f)
@@ -158,7 +162,7 @@ def main():
         "end_ms": end_ms,
         "start_ms": start_ms,
         "series": len(model),
-        "series_guild_9001": sum(1 for s in model if s[2].get("guild") == "9001"),
+        "series_guild_a": sum(1 for s in model if s[2].get("guild") == GUILD_A),
         "samples": sum(len(s[3]) for s in model),
     }
     with open(os.path.join(out_dir, "meta.json"), "w") as f:

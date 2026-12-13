@@ -135,14 +135,14 @@ services:
       timeout: 5s
       retries: 60
 
-  # Prometheus with only the comparison series of guild 9001: the grant of
+  # Prometheus with only the comparison series of guild 1234567890123456788: the grant of
   # user A.
   prometheus-guild:
     image: docker.io/prom/prometheus:v3.16.0
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        promtool tsdb create-blocks-from openmetrics /data/guild-9001.om /prometheus &&
+        promtool tsdb create-blocks-from openmetrics /data/guild-a.om /prometheus &&
         exec prometheus --config.file=/etc/prometheus/compare.yml --storage.tsdb.path=/prometheus
     volumes:
       - compare-data:/data:ro

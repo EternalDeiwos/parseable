@@ -105,6 +105,20 @@ A string gives one value. An integer gives its decimal text. An array gives its 
 
 `regex::escape` does the escape. For `=` and `!=` with many values, the text around the variable goes into each element before the escape. For `=~` and `!~`, the text around the variable is regex text. At startup, the policy makes sure that each regex compiles.
 
+**Large integer IDs**
+
+A Discord guild ID is a snowflake: an unsigned 64-bit integer with up to 20 digits. It can be larger than 2^53, so a float cannot hold it exactly. The scope compares label values as text, with no number conversion, so the producer and the identity provider must give the exact decimal text.
+
+| Producer sends `guild` as | Parseable column | Text in the scan | Result |
+|---|---|---|---|
+| `stringValue` | `Utf8` | Exact | Equal to the claim. Use this form. |
+| `intValue` (JSON string or JSON number) | `Utf8` | Exact | Equal to the claim. Parseable converts an integer attribute to text. |
+| `doubleValue` | `Float64` | `1.2345678901234568e18` | Two IDs can become one value. No claim is equal to that text, so the grant gives no rows. |
+
+A real ingest of 2026-12-13 gave these results. The producer must send `guild` as a string attribute, and must never send it as a double. A client that converts JSON numbers to doubles, for example `jq`, also changes an ID before Parseable receives it.
+
+The claim side: a Keycloak user attribute mapper with the JSON type String gives a JSON string, which the policy uses exactly. A JSON integer claim up to `u64::MAX` gives its exact decimal text. A float claim is not usable, so the policy drops its rule.
+
 **Fail closed**
 
 - A file error stops the server at startup. Unknown fields are errors.

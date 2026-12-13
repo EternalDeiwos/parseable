@@ -1,0 +1,47 @@
+# Live stack of the Prometheus scope, for use by hand through an SSH tunnel.
+# An override of docker-compose-prom-test.yaml. See tests/prom/live/README.md.
+#
+# Keycloak, Parseable, Grafana, and the feeder share the network namespace of
+# the service keycloak. Thus `localhost:28080` is Keycloak for the browser at
+# the far end of the tunnel and for each container, and the token issuer is
+# the same everywhere.
+
+name: parseable-prom-live
+
+services:
+  keycloak:
+    environment:
+      KC_HOSTNAME: http://localhost:28080
+      KC_HTTP_PORT: "28080"
+    ports:
+      - "127.0.0.1:28080:28080"
+      - "127.0.0.1:23000:3000"
+
+  parseable:
+    network_mode: service:keycloak
+    environment:
+      P_OIDC_ISSUER: http://localhost:28080/realms/prom-test
+
+  grafana:
+    network_mode: service:keycloak
+    environment:
+      GF_SERVER_ROOT_URL: http://localhost:23000
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: http://localhost:28080/realms/prom-test/protocol/openid-connect/auth
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: http://localhost:28080/realms/prom-test/protocol/openid-connect/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: http://localhost:28080/realms/prom-test/protocol/openid-connect/userinfo
+    volumes:
+      - ./tests/prom/live/grafana:/etc/grafana/provisioning:ro
+
+  feeder:
+    build:
+      context: .
+      dockerfile: tests/prom/Dockerfile
+      target: checks
+    network_mode: service:keycloak
+    init: true
+    command: ["python3", "/usr/local/bin/feed.py"]
+    volumes:
+      - ./tests/prom/live/feed.py:/usr/local/bin/feed.py:ro
+    depends_on:
+      parseable:
+        condition: service_healthy

@@ -370,6 +370,32 @@ mod tests {
         );
     }
 
+    /// A Discord guild ID (a snowflake) is an unsigned 64-bit integer. It
+    /// must stay exact: two IDs that differ in the last digit are two guilds.
+    #[test]
+    fn a_snowflake_claim_stays_exact() {
+        let policy = policy(json!([{"when": [], "allow": ["{guild='${/g}'}"]}]));
+        let guild = |value: &str| Grants::new(vec![vec![m("guild", MatchOp::Equal, value)]]);
+        // A string, as a Keycloak user attribute gives it.
+        assert_eq!(
+            sets(&policy, json!({"g": "1234567890123456789"})),
+            guild("1234567890123456789")
+        );
+        // A JSON number above i64::MAX. serde_json reads it as u64, exactly.
+        let claims: Value = serde_json::from_str(r#"{"g": 18446744073709551615}"#).unwrap();
+        assert_eq!(sets(&policy, claims), guild("18446744073709551615"));
+        let claims: Value = serde_json::from_str(r#"{"g": 1234567890123456789}"#).unwrap();
+        assert_eq!(sets(&policy, claims), guild("1234567890123456789"));
+        // A float cannot hold a snowflake exactly, so it is not usable.
+        for text in [
+            r#"{"g": 1.2345678901234568e18}"#,
+            r#"{"g": 1234567890123456789.0}"#,
+        ] {
+            let claims: Value = serde_json::from_str(text).unwrap();
+            assert_eq!(sets(&policy, claims), Grants::default(), "{text}");
+        }
+    }
+
     #[test]
     fn a_value_that_is_not_usable_drops_the_rule() {
         let policy = policy(json!([{"when": [], "allow": ["{guild='${/g}'}"]}]));

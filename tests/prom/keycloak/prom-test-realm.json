@@ -50,7 +50,8 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": true,
       "redirectUris": [
-        "http://grafana:3000/*"
+        "http://grafana:3000/*",
+        "http://localhost:23000/*"
       ],
       "webOrigins": [
         "+"
@@ -208,7 +209,7 @@
       "requiredActions": [],
       "attributes": {
         "active_guild": [
-          "9001"
+          "1234567890123456788"
         ]
       },
       "realmRoles": [
@@ -232,7 +233,7 @@
       "requiredActions": [],
       "attributes": {
         "active_guild": [
-          "9002"
+          "1234567890123456789"
         ]
       },
       "realmRoles": [
@@ -276,6 +277,30 @@
       "realmRoles": [
         "default-roles-prom-test",
         "metrics-admin"
+      ]
+    },
+    {
+      "username": "erin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "erin@example.test",
+      "firstName": "Erin",
+      "lastName": "Test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [],
+      "attributes": {
+        "active_guild": [
+          "1234567890123456790"
+        ]
+      },
+      "realmRoles": [
+        "default-roles-prom-test"
       ]
     }
   ]

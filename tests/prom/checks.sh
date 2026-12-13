@@ -125,7 +125,7 @@ T3=$((NOW - 60))000000000
 
 # guild_items (gauge): two series per guild and one series without guild.
 # guild_uploads_total (sum): one series per guild and one without guild.
-# Sums at NOW: guild 9001 has 10+5=15 items and 3 uploads, guild 9002 has
+# Sums at NOW: guild 1234567890123456788 has 10+5=15 items and 3 uploads, guild 1234567890123456789 has
 # 20+7=27 items and 30 uploads. All series together have 1042 and 333.
 jq -n --arg t1 "$T1" --arg t2 "$T2" --arg t3 "$T3" '
   def points($attrs; $values):
@@ -138,15 +138,15 @@ jq -n --arg t1 "$T1" --arg t2 "$T2" --arg t3 "$T3" '
     resource: {attributes: [{key: "service.name", value: {stringValue: "prom-test"}}]},
     scopeMetrics: [{scope: {name: "prom-test"}, metrics: [
       {name: "guild_items", description: "Items of a guild", unit: "1", gauge: {dataPoints: (
-          points({guild: "9001", host: "a"}; [10, 10, 10])
-        + points({guild: "9001", host: "b"}; [5, 5, 5])
-        + points({guild: "9002", host: "a"}; [20, 20, 20])
-        + points({guild: "9002", host: "b"}; [7, 7, 7])
+          points({guild: "1234567890123456788", host: "a"}; [10, 10, 10])
+        + points({guild: "1234567890123456788", host: "b"}; [5, 5, 5])
+        + points({guild: "1234567890123456789", host: "a"}; [20, 20, 20])
+        + points({guild: "1234567890123456789", host: "b"}; [7, 7, 7])
         + points({host: "a"}; [1000, 1000, 1000]))}},
       {name: "guild_uploads_total", description: "Uploads of a guild", unit: "1", sum: {
         aggregationTemporality: 2, isMonotonic: true, dataPoints: (
-          points({guild: "9001"}; [1, 2, 3])
-        + points({guild: "9002"}; [10, 20, 30])
+          points({guild: "1234567890123456788"}; [1, 2, 3])
+        + points({guild: "1234567890123456789"}; [10, 20, 30])
         + points({}; [100, 200, 300]))}}
     ]}]
   }]}' >"$WORK/metrics.json"
@@ -169,11 +169,11 @@ until [[ $(query "$ALICE" guild_items) == 200 ]] && result_not_empty; do
 done
 
 echo "--- 1. Direct path: each user sees only the guild of the claim"
-ok_query "user A: query guild_items gives only guild 9001" "$ALICE" guild_items 9001
+ok_query "user A: query guild_items gives only guild 1234567890123456788" "$ALICE" guild_items 1234567890123456788
 cp "$WORK/body" "$WORK/alice_items"
-ok_query "user B: query guild_items gives only guild 9002" "$BOB" guild_items 9002
+ok_query "user B: query guild_items gives only guild 1234567890123456789" "$BOB" guild_items 1234567890123456789
 check "users A and B get different results" eval '! cmp -s "$WORK/alice_items" "$WORK/body"'
-for user in ALICE:9001 BOB:9002; do
+for user in ALICE:1234567890123456788 BOB:1234567890123456789; do
     name=${user%%:*} guild=${user##*:}
     STATUS=$(query_range "${!name}" 'rate(guild_uploads_total[5m])')
     check "user ${name,,}: query_range rate(guild_uploads_total[5m]) gives only guild $guild" \
@@ -184,14 +184,14 @@ for user in ALICE:9001 BOB:9002; do
 done
 
 echo "--- 2. User A cannot widen the grant"
-STATUS=$(query "$ALICE" '{guild="9002"}')
-check 'user A: {guild="9002"} is empty' eval 'status_is 200 && result_empty'
-ok_query 'user A: {guild=~".*"} gives only guild 9001' "$ALICE" '{guild=~".*"}' 9001
-STATUS=$(query "$ALICE" '{guild!="9001"}')
-check 'user A: {guild!="9001"} is empty' eval 'status_is 200 && result_empty'
-ok_query 'user A: {__name__=~".+"} gives only guild 9001' "$ALICE" '{__name__=~".+"}' 9001
-ok_query 'user A: count by (guild) ({__name__!=""}) gives only guild 9001' "$ALICE" 'count by (guild) ({__name__!=""})' 9001
-ok_query 'user A: guild_items or target_info gives only guild 9001' "$ALICE" 'guild_items or target_info' 9001
+STATUS=$(query "$ALICE" '{guild="1234567890123456789"}')
+check 'user A: {guild="1234567890123456789"} is empty' eval 'status_is 200 && result_empty'
+ok_query 'user A: {guild=~".*"} gives only guild 1234567890123456788' "$ALICE" '{guild=~".*"}' 1234567890123456788
+STATUS=$(query "$ALICE" '{guild!="1234567890123456788"}')
+check 'user A: {guild!="1234567890123456788"} is empty' eval 'status_is 200 && result_empty'
+ok_query 'user A: {__name__=~".+"} gives only guild 1234567890123456788' "$ALICE" '{__name__=~".+"}' 1234567890123456788
+ok_query 'user A: count by (guild) ({__name__!=""}) gives only guild 1234567890123456788' "$ALICE" 'count by (guild) ({__name__!=""})' 1234567890123456788
+ok_query 'user A: guild_items or target_info gives only guild 1234567890123456788' "$ALICE" 'guild_items or target_info' 1234567890123456788
 STATUS=$(query "$ALICE" 'sum(guild_items)')
 check 'user A: sum(guild_items) is 15 (all series give 1042)' eval 'status_is 200 && single_value 15'
 STATUS=$(query "$ALICE" 'sum(guild_uploads_total)')
@@ -239,17 +239,17 @@ check 'the same token gives 401 after it expires' status_is 401
 
 echo "--- 4. Label endpoints of user A"
 STATUS=$(prom "$ALICE" labels -G -d "start=$((NOW - 900))" -d "end=$NOW")
-check 'user A: labels has guild and no 9002' eval 'status_is 200 && jq -e ".data | index(\"guild\")" "$WORK/body" >/dev/null && no_text 9002'
+check 'user A: labels has guild and no 1234567890123456789' eval 'status_is 200 && jq -e ".data | index(\"guild\")" "$WORK/body" >/dev/null && no_text 1234567890123456789'
 STATUS=$(prom "$ALICE" label/guild/values)
-check 'user A: label/guild/values is ["9001"]' eval 'status_is 200 && data_is "[\"9001\"]"'
+check 'user A: label/guild/values is ["1234567890123456788"]' eval 'status_is 200 && data_is "[\"1234567890123456788\"]"'
 STATUS=$(prom "$ALICE" label/__name__/values)
 check 'user A: label/__name__/values is the two granted metrics' \
     eval 'status_is 200 && data_is "[\"guild_items\",\"guild_uploads_total\"]"'
 STATUS=$(prom "$ALICE" series -G --data-urlencode 'match[]={__name__=~".+"}')
-check 'user A: series has 3 series, all of guild 9001' \
-    eval 'status_is 200 && jq -e "(.data | length == 3) and ([.data[].guild] | all(. == \"9001\"))" "$WORK/body" >/dev/null'
-STATUS=$(prom "$ALICE" series --data-urlencode 'match[]={guild="9002"}')
-check 'user A: series {guild="9002"} (POST) is empty' eval 'status_is 200 && data_is "[]"'
+check 'user A: series has 3 series, all of guild 1234567890123456788' \
+    eval 'status_is 200 && jq -e "(.data | length == 3) and ([.data[].guild] | all(. == \"1234567890123456788\"))" "$WORK/body" >/dev/null'
+STATUS=$(prom "$ALICE" series --data-urlencode 'match[]={guild="1234567890123456789"}')
+check 'user A: series {guild="1234567890123456789"} (POST) is empty' eval 'status_is 200 && data_is "[]"'
 STATUS=$(prom "$ALICE" metadata)
 check 'user A: metadata has the two granted metrics only' \
     eval 'status_is 200 && jq -e "(.data | keys) == [\"guild_items\",\"guild_uploads_total\"]" "$WORK/body" >/dev/null'
@@ -283,7 +283,7 @@ frames_of_guild() {
         "$WORK/body" >/dev/null
 }
 
-for user in alice:9001 bob:9002; do
+for user in alice:1234567890123456788 bob:1234567890123456789; do
     name=${user%%:*} guild=${user##*:}
     jar=$WORK/$name.jar
     check "$name logs in to Grafana through Keycloak" eval '[[ $(grafana_login "$name" "$jar") == "$name" ]]'
@@ -301,7 +301,7 @@ for user in alice:9001 bob:9002; do
 
     STATUS=$(curl -s -o "$WORK/body" -w '%{http_code}' -b "$jar" -G --data-urlencode 'query=sum(guild_items)' \
         "$GRAFANA/api/datasources/proxy/uid/$DS_UID/api/v1/query")
-    expected=$([[ $guild == 9001 ]] && echo 15 || echo 27)
+    expected=$([[ $guild == 1234567890123456788 ]] && echo 15 || echo 27)
     check "$name: data source proxy sum(guild_items) is $expected" eval 'status_is 200 && single_value "$expected"'
 
     STATUS=$(curl -s -o "$WORK/body" -w '%{http_code}' -b "$jar" -G --data-urlencode 'query={guild=~".+"}' \
@@ -324,7 +324,7 @@ check 'user D: target_info is not empty' eval 'status_is 200 && result_not_empty
 STATUS=$(query_range "$DANA" 'sum(rate(guild_uploads_total[5m]))')
 check 'user D: query_range sum(rate(guild_uploads_total[5m])) is not empty' eval 'status_is 200 && result_not_empty'
 STATUS=$(prom "$DANA" label/guild/values)
-check 'user D: label/guild/values is ["9001","9002"]' eval 'status_is 200 && data_is "[\"9001\",\"9002\"]"'
+check 'user D: label/guild/values is ["1234567890123456788","1234567890123456789"]' eval 'status_is 200 && data_is "[\"1234567890123456788\",\"1234567890123456789\"]"'
 STATUS=$(prom "$DANA" label/__name__/values)
 check 'user D: label/__name__/values has the three metrics' \
     eval 'status_is 200 && data_is "[\"guild_items\",\"guild_uploads_total\",\"target_info\"]"'
@@ -335,12 +335,12 @@ check 'user A: the admin rule does not apply (count is 3, not 9)' eval 'status_i
 # A user cannot change the claim through the account API of Keycloak: the
 # user profile makes active_guild read-only for users.
 STATUS=$(curl -s -o "$WORK/body" -w '%{http_code}' -H "Authorization: Bearer $ALICE" -H 'Content-Type: application/json' \
-    -d '{"username": "alice", "email": "alice@example.test", "firstName": "Alice", "lastName": "Test", "attributes": {"active_guild": ["9002"]}}' \
+    -d '{"username": "alice", "email": "alice@example.test", "firstName": "Alice", "lastName": "Test", "attributes": {"active_guild": ["1234567890123456789"]}}' \
     "$KEYCLOAK/realms/$REALM/account")
 check 'user A: the account API refuses a change of active_guild' \
     eval 'status_is 400 && grep -q error-user-attribute-read-only "$WORK/body"'
-check 'user A: a new token still has active_guild 9001' \
-    eval '[[ $(claims "$(token grafana alice)" | jq -r .active_guild) == 9001 ]]'
+check 'user A: a new token still has active_guild 1234567890123456788' \
+    eval '[[ $(claims "$(token grafana alice)" | jq -r .active_guild) == 1234567890123456788 ]]'
 
 jar=$WORK/dana.jar
 check "dana logs in to Grafana through Keycloak" eval '[[ $(grafana_login dana "$jar") == dana ]]'
