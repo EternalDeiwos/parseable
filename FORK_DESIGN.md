@@ -311,7 +311,7 @@ With a policy path, the server stops at startup in three cases:
 
 - **Engine revision.** The fork uses `promql-rs` at `ce7e57edc53008add0fc535bc8f4eea3ad060858` (HEAD on 2026-12-13). It compiles with DataFusion 56.0.0, and `cargo tree -i datafusion` shows one version.
 - **`promql-rs` is not mature.** Its first commit is from 2026-08-28. It has no release and is not on crates.io. Its README says: "Neither the engine nor the parser is complete." It passes 790 of 1,056 conformance tests. Its API changes without a compatible alias. The comparison with Prometheus found these gaps of the engine: `topk`, `quantile`, `quantile_over_time`, subqueries, and `scalar()` inside an expression are not implemented. Two series with one label set below an aggregation give a result where Prometheus gives an error. `tests/prom/compare/known-differences.json` holds the current list.
-- **Staging race in Parseable.** While Parseable moves new rows to the store, a query can miss them or read them two times. The SQL endpoint of Parseable shows the same race. The adapter keeps one sample for each time of a series. Thus a double read does not change a result, but a missed row does. The integration test waits until staging is empty.
+- **Staging race in Parseable.** While Parseable moves new rows to the store, a query can miss them or read them two times. The SQL endpoint of Parseable shows the same race. The adapter keeps one sample for each time of a series. Thus a double read does not change a result, but a missed row does. The race also occurs with S3 storage: a probe saw a SQL count of 0 at the conversion of staging files. The integration test waits until staging is empty.
 - **Build.** The parser adds the grmtools crates. The dependency tree must hold only one `datafusion`. An upgrade of DataFusion in one project blocks the fork until the other project follows.
 - **Series identity.** One label set can get two hashes, for example with an explicit empty attribute. The adapter groups by label set, so this does not split a series.
 - **Names with dots.** Label columns keep dots. For metric names this is not verified. Queries then need the quoted form `{"name"}`.
@@ -341,7 +341,7 @@ Results of 2026-12-13, with `promql-rs` at `ce7e57e` and Prometheus 3.16.0:
 
 1. Met. `cargo tree -i datafusion` shows only 56.0.0.
 2. Met for the supported queries. The comparison in `tests/prom/compare` runs 52 queries for the admin and for user A. Each query runs as an instant query and as a range query. 180 answers are equal. 24 answers differ, for 6 queries, and all 6 causes are in the engine. No difference comes from the adapter. For user A, the second Prometheus holds only the series of guild 9001. Thus the comparison also proves that the filtered answers are equal to Prometheus over the granted series.
-3. Met. The median of 7 range queries of one hour at a 15-second step is about 0.05 seconds in the debug build of Parseable. In Prometheus, it is about 0.002 seconds. The data is small: 14 series and 3665 samples. Nobody measured a release build or a large stream.
+3. Met. The median of 7 range queries of one hour at a 15-second step is about 0.05 seconds in the debug build of Parseable. In Prometheus, it is about 0.002 seconds. The release image gives 0.011 to 0.016 seconds with local storage, and 0.023 to 0.024 seconds with S3 storage (MinIO). The data is small: 14 series and 3665 samples. Nobody measured a large stream.
 
 ## Verification
 

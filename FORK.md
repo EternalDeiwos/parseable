@@ -14,8 +14,19 @@ This repository is a soft fork of [parseablehq/parseable](https://github.com/par
 | `main` | Exact copy of `upstream/main` | Fast-forward only. No fork commit goes here. |
 | `fork` | The base tag plus the patch stack | Rebased at each sync. Push with `--force-with-lease`. |
 | `fork/<base>-<n>` tags | The state of `fork` before each rebase | Never moved |
+| `fork-v<base>.<n>` tags | A release of the fork, for example `fork-v3.2.9.1` | Starts the workflow `fork-image`. Never moved. |
 
 Do not push upstream `v*` tags to `origin`. A `v*` tag starts the release workflow.
+
+## Release
+
+The workflow `.github/workflows/fork-image.yaml` tests the scope and pushes the image `ghcr.io/eternaldeiwos/parseable` for each `fork-v*` tag. [deploy/README.md](deploy/README.md) describes the release steps and the deployment.
+
+The owner disabled these upstream workflows in the settings of the fork (**Actions** > the workflow > **Disable workflow**). They publish upstream artifacts or act on upstream processes:
+
+- `build-push-edge.yaml`, `build-push-edge-debug.yaml`, `build-push-edge-kafka.yaml`
+- `release.yml`
+- `cla.yaml`, `sync-adopters.yaml`, `add-adopter.yaml`
 
 ## Edits to upstream files
 
@@ -32,7 +43,7 @@ The fork adds files freely. It edits upstream files only at these positions:
 An edit that is not in this table is a defect of the patch stack. This command shows all edits to upstream files:
 
 ```
-git diff --stat <base tag> fork -- . ':!src/prom' ':!tests/prom' ':!tests/prom_*' ':!docker-compose-prom-test.yaml' ':!FORK*.md'
+git diff --stat <base tag> fork -- . ':!src/prom' ':!tests/prom' ':!tests/prom_*' ':!docker-compose-prom-test.yaml' ':!deploy' ':!.github/workflows/fork-image.yaml' ':!FORK*.md'
 ```
 
 ## Patch stack
@@ -64,3 +75,4 @@ git diff --stat <base tag> fork -- . ':!src/prom' ':!tests/prom' ':!tests/prom_*
 4. `cargo test prom` passes.
 5. The `git diff --stat` command above shows only the files in the table.
 6. `docker compose -f docker-compose-prom-test.yaml up --build --exit-code-from checks` exits with 0. This includes the comparison with Prometheus. Then run `docker compose -f docker-compose-prom-test.yaml down -v`. See [tests/prom/README.md](tests/prom/README.md).
+7. The same command with `-f tests/prom/s3/compose.yaml` after the first file exits with 0. This runs Parseable in the mode `s3-store`, as in production.

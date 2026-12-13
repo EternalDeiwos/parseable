@@ -1,0 +1,50 @@
+# Parseable with the Prometheus scope, for a shared host. See README.md.
+#
+#   cp .env.example .env && cp policy.example.json policy.json   # then edit both
+#   docker compose up -d
+
+name: parseable
+
+services:
+  parseable:
+    image: ghcr.io/eternaldeiwos/parseable:${PARSEABLE_TAG:?set PARSEABLE_TAG in .env}
+    command: ["parseable", "s3-store"]
+    env_file: .env
+    volumes:
+      - ./policy.json:/etc/parseable/policy.json:ro
+      - staging:/parseable/staging
+    # The root file system is read-only. DataFusion spills large queries to
+    # /tmp, so /tmp is a small tmpfs that counts against the memory limit.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Only this host can reach Parseable. To give Grafana on this host the
+    # address http://parseable:8000/prom, also join its network (see below).
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "1.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # The image is distroless (no shell, no curl) and the binary has no health
+    # subcommand, so there is no container health check.
+    # networks: [default, grafana]
+
+volumes:
+  staging:
+
+# Join the network of an existing Grafana: uncomment `networks` above and this
+# block, and set `name` to the network of Grafana (`docker network ls`).
+# networks:
+#   grafana:
+#     external: true
+#     name: grafana_default

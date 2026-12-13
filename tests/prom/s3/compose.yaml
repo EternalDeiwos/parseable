@@ -1,0 +1,32 @@
+# Parseable in the mode s3-store, against MinIO. An override of
+# docker-compose-prom-test.yaml. See tests/prom/README.md, section "S3 mode".
+
+name: parseable-prom-s3
+
+services:
+  minio:
+    # The MinIO image of the upstream test compose files, pinned by digest
+    # (MinIO RELEASE.2025-09-07T16-13-09Z). MinIO no longer publishes images.
+    image: quay.io/parseablehq/minio@sha256:88276d0a028d758ffaf80d65dd80071386e91b4114251a3dda101eadf000faeb
+    entrypoint: ["sh", "-euc", "mkdir -p /data/parseable && exec minio server /data"]
+    environment:
+      MINIO_ROOT_USER: parseable
+      MINIO_ROOT_PASSWORD: supersecret
+      MINIO_UPDATE: "off"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9000/minio/health/live"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  parseable:
+    command: ["parseable", "s3-store"]
+    environment:
+      P_S3_URL: http://minio:9000
+      P_S3_ACCESS_KEY: parseable
+      P_S3_SECRET_KEY: supersecret
+      P_S3_REGION: us-east-1
+      P_S3_BUCKET: parseable
+    depends_on:
+      minio:
+        condition: service_healthy

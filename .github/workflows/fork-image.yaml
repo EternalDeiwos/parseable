@@ -1,0 +1,118 @@
+# Release image of the fork: tests the Prometheus scope, then builds the
+# image from the unchanged upstream Dockerfile and pushes it to the GitHub
+# Container Registry of this repository. See deploy/README.md, section
+# "Make a release".
+#
+# The tag pattern `fork-v*` does not match the trigger of the upstream
+# workflow release.yml (`v[0-9]+.[0-9]+.[0-9]+*`), nor the archive tags
+# `fork/<base>-<n>` of FORK.md.
+
+name: fork-image
+
+on:
+  push:
+    tags:
+      - "fork-v*"
+  # A manual run tests and builds, but does not push.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The gate passes with this clippy. Clippy 1.96, the toolchain of the
+  # upstream Dockerfile, reports `nonminimal_bool` in two upstream files.
+  RUST_TOOLCHAIN: "1.99.1"
+  # Add a platform here, for example "linux/amd64,linux/arm64". A second
+  # platform builds under QEMU and needs docker/setup-qemu-action.
+  PLATFORMS: linux/amd64
+
+jobs:
+  gate:
+    name: Test the Prometheus scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy
+          rustup default "$RUST_TOOLCHAIN"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Unit tests of the scope
+        run: cargo test --lib "prom::"
+
+      - name: Clippy
+        run: cargo clippy --lib --bins -- -D warnings
+
+      - name: Integration test
+        run: docker compose -f docker-compose-prom-test.yaml up --build --exit-code-from checks
+
+      - name: Stop the integration test
+        if: always()
+        run: docker compose -f docker-compose-prom-test.yaml down -v
+
+  image:
+    name: Build and push the image
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image name in lower case
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.name.outputs.image }}
+          flavor: |
+            latest=false
+          tags: |
+            type=ref,event=tag
+            type=sha,format=long,prefix=
+          # This repository is the AGPL-3.0 source offer of the image.
+          labels: |
+            org.opencontainers.image.title=Parseable (fork with a Prometheus scope)
+            org.opencontainers.image.description=Parseable with the claim-filtered Prometheus API at /prom/api/v1
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0
+            org.opencontainers.image.vendor=${{ github.repository_owner }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          platforms: ${{ env.PLATFORMS }}
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

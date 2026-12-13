@@ -15,6 +15,26 @@ The output of the service `checks` has one line for each check, `PASS` or `FAIL`
 
 To use the scope by hand from a remote browser, see [live/README.md](live/README.md). The live stack uses the same compose file and realm.
 
+## Variants
+
+Two overrides change Parseable. Add one or both after the test compose file:
+
+| Variant | Command |
+|---|---|
+| Release image | `docker compose -f docker-compose-prom-test.yaml -f tests/prom/release/compose.yaml up --build --exit-code-from checks` |
+| S3 mode | `docker compose -f docker-compose-prom-test.yaml -f tests/prom/s3/compose.yaml up --build --exit-code-from checks` |
+| Both | `docker compose -f docker-compose-prom-test.yaml -f tests/prom/s3/compose.yaml -f tests/prom/release/compose.yaml up --build --exit-code-from checks` |
+
+Stop each variant with `down -v` and the same files.
+
+### Release image
+
+`tests/prom/release/compose.yaml` runs the image in `PARSEABLE_IMAGE` instead of the debug build. The default is `parseable-fork:release-local`, which `docker build -f Dockerfile -t parseable-fork:release-local .` makes from the upstream `Dockerfile`. The release image is distroless and has no `curl`, so Parseable has no health check in this variant. The other services wait until Parseable starts, and `checks.sh` polls its liveness endpoint.
+
+### S3 mode
+
+`tests/prom/s3/compose.yaml` adds MinIO and starts Parseable in the mode `s3-store`, with the bucket `parseable`. Its project name is `parseable-prom-s3`. MinIO no longer publishes images, so the override uses the MinIO image of the upstream test compose files, pinned by digest.
+
 ## Services
 
 | Service | Image | Purpose |

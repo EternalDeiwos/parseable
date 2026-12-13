@@ -1,0 +1,24 @@
+# Runs the integration test against a release image instead of the debug
+# build. An override of docker-compose-prom-test.yaml. See
+# tests/prom/README.md, section "Release image".
+#
+# The release image is distroless: it has no shell and no curl, so it has no
+# health check. The services that wait for Parseable wait until it starts,
+# and checks.sh then polls its liveness endpoint.
+
+services:
+  parseable:
+    image: ${PARSEABLE_IMAGE:-parseable-fork:release-local}
+    build: !reset null
+    healthcheck:
+      disable: true
+
+  grafana:
+    depends_on:
+      parseable:
+        condition: service_started
+
+  checks:
+    depends_on:
+      parseable:
+        condition: service_started
