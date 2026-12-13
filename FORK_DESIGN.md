@@ -1,6 +1,6 @@
 # POC design: a claim-filtered Prometheus query scope in a Parseable fork
 
-Status: draft of 2026-12-13. Exploration only. The seam to upstream exists (see [FORK.md](FORK.md)). No other POC code exists.
+Status: proof of concept of 2026-12-13 on the branch `prom-poc`. The scope works for `query`, `query_range`, the label endpoints, and the Grafana data source. The integration test in `tests/prom` passes. Sections that changed after the first draft say so.
 
 ## Context
 
@@ -55,6 +55,8 @@ The file holds generic rules. All data of a user comes from the token.
   "rules": [
     { "when": [],
       "allow": ["example_items{guild='${/custos/guild/id}'}"] },
+    { "when": [],
+      "allow": ["{guild='${/active_guild}'}"] },
     { "when": [{ "claim": "/discord_id" }],
       "allow": ["example_uploads_total{guild='${/custos/guilds}', uploader='${/discord_id}'}"] },
     { "when": [{ "claim": "/realm_access/roles", "contains": "metrics-admin" }],
@@ -69,9 +71,27 @@ The metric names in this example are not real names.
 
 - `when` is a list of conditions on claims. All conditions must be true. An empty list accepts each valid token.
 - A condition is `{"claim": P}` (the claim exists), with an optional `"equals": v` or `"contains": v`. `P` is a JSON Pointer (RFC 6901). The comparison is JSON equality.
-- `allow` is a list of PromQL vector selectors. Each selector has a literal metric name. A matcher value can hold one variable `${P}`.
+- `allow` is a list of PromQL vector selectors. A matcher value can hold one variable `${P}`, with optional text before and after it.
+- A selector without a metric name, for example `{guild='${/active_guild}'}`, applies to each metric. Its grant has no `metric_name = ...` conjunct. A selector must have at least one matcher.
+- A claim that is null counts as absent. `contains` is true only when the claim is an array that holds the value.
+- A regex on `__name__` in a selector without a metric name grants by pattern. `{__name__=~'custos_.*'}` grants each metric whose name starts with `custos_`. `{__name__=~'.+'}` grants all series ("allow all"). This needs no other syntax.
 - Two rules for one metric are alternatives (OR). There is no deny rule, so the order of rules has no effect.
 - The parser of `promql-rs` reads each selector at startup. The policy replaces a variable in the parsed value, never in the selector text.
+
+**Admin override**
+
+An admin rule is a nameless selector with a regex on `__name__`, under a condition on a role:
+
+```json
+{ "when": [{ "claim": "/realm_access/roles", "contains": "metrics-admin" }],
+  "allow": ["{__name__=~'.+'}"] }
+```
+
+Keycloak puts the realm roles at `/realm_access/roles` when the client has the client scope `roles`. A user with the guild rule and the admin rule gets the union of both grants.
+
+> **Warning:** An allow-all rule must have a `when` condition on a protected claim, for example a realm role. Only an admin of the identity provider must be able to set that claim. An allow-all rule with an empty `when` opens all data to each valid token.
+
+At startup, the server logs a warning for each rule that has an empty `when` and a selector with no matcher other than `__name__`. It does not refuse such a policy.
 
 **Expansion of a variable**
 
@@ -83,7 +103,7 @@ A string gives one value. An integer gives its decimal text. An array gives its 
 | `!=` | `l!="v"` | `l!~"(?:a\|b)"`, each element escaped |
 | `=~`, `!~` | the variable becomes `(?:v)`, escaped | the variable becomes `(?:a\|b)`, each element escaped |
 
-`regex::escape` does the escape.
+`regex::escape` does the escape. For `=` and `!=` with many values, the text around the variable goes into each element before the escape. For `=~` and `!~`, the text around the variable is regex text. At startup, the policy makes sure that each regex compiles.
 
 **Fail closed**
 
@@ -95,7 +115,7 @@ A string gives one value. An integer gives its decimal text. An array gives its 
 
 **Limits of the format**
 
-No deny rules, no negation, no patterns for metric names, and no iteration through an array of objects. A Keycloak mapper must supply flat values. This is sufficient for a POC, because grants only add access.
+No deny rules, no negation, and no iteration through an array of objects. A Keycloak mapper must supply flat values. This is sufficient for a POC, because grants only add access.
 
 ## Token validation
 
@@ -103,18 +123,19 @@ The access token in `Authorization` carries the policy claims. Its `aud` claim b
 
 - **Keys:** `src/prom` runs its own discovery with `PARSEABLE.options.openid()` and `OpenidConfig::connect` (`src/oidc.rs:52`), and reads the public field `jwks` of the `openid::Client`. This needs no edit to `src/oauth/`. The cost is a second discovery and a second JWKS cache, apart from the client of the Parseable login.
 - **Signature:** `openid::biscuit` `Compact::new_encoded(token).decode_with_jwks(jwks, Some(RS256))`. The call needs a `kid`, and it refuses `none` and HS256.
-- **Claims:** `RegisteredClaims::validate` with `exp`, `nbf`, `iss`, and `aud` required, and a tolerance of 30 seconds.
-- **Token type:** require `typ == "Bearer"`. Not verified for Keycloak.
-- **Key rotation:** on an unknown `kid`, run the discovery again, at most one time in 60 seconds, then try one more time.
+- **Claims:** `RegisteredClaims::validate` with `exp`, `iss`, and `aud` required, and a tolerance of 30 seconds. The scope also validates `nbf` and `iat` when they are present. Changed from the draft: `nbf` is not required, because a Keycloak access token has no `nbf`.
+- **Issuer:** the `iss` claim must be equal to `P_OIDC_ISSUER`, character for character.
+- **Token type:** require `typ == "Bearer"`. A Keycloak access token has it, and a Keycloak ID token has `typ == "ID"`.
+- **Key rotation:** on an unknown `kid`, run the discovery again, then try one more time. The scope downloads the keys at most one time in 60 seconds, the first download included. If the first download fails, the scope answers 503 for 60 seconds, until it can try the next download.
 - **Not usable:** `Client::validate_token` of `openid`, because it compares `azp` with the client ID of Parseable.
 
-These calls come from a read of the crate sources and of docs.rs for `openid` 0.18.3. Nobody compiled them. The spike must compile this path.
+The proof of concept compiled and tested these calls of `openid` 0.18.3 and `biscuit` 0.7.0: `Jws::new_encoded`, `decode_with_jwks`, `payload`, `RegisteredClaims::validate`, `OpenidConfig::connect`, and the field `jwks` of the client. The payload type is `ClaimsSet<Map<String, Value>>`. The policy reads the whole claim set, registered claims included.
 
-Keycloak settings, not verified:
+Keycloak settings (realm `prom-test` in `tests/prom/keycloak`, tested with Keycloak 26.8.1):
 
 - An audience mapper for the Grafana client.
-- User attribute mappers that add claims to the access token.
-- Attributes that only an admin can edit.
+- A user attribute mapper that adds `active_guild` to the access token only.
+- The attribute `active_guild` in the user profile, which only an admin can see or edit. Without this declaration, Keycloak drops the attribute at import.
 - A token life of 5 minutes, with a refresh token in Grafana.
 
 ## Enforcement and adapter
@@ -150,13 +171,19 @@ AND data_point_value IS NOT NULL
 | `guild=~".*"` | The series of guild 9001 only |
 | `guild!="9001"` | Empty |
 
+**`scan`** has three outputs: the samples (label columns, time, value), the distinct label sets, and the distinct metric descriptions. All three apply the same filter.
+
 **`ParseableSource::select`** (the `SeriesSource` trait of `promql-rs`):
 
 1. Label columns are the stream schema without `OTEL_METRICS_KNOWN_FIELD_LIST` (`src/otel/metrics.rs:42-92`), without `p_*` columns, and without columns that are not scalar. `__name__` comes from `metric_name`.
 2. Call `scan` with the matchers and the window of `SelectHints` (`start_ms`, `end_ms`).
-3. Group by `__series_hash_u64` and the label columns. Aggregate with `array_agg(named_struct(timestamp, value))`, ordered by timestamp. One row is then one series.
-4. Run the plan through `crate::query::execute` (`src/query/mod.rs:503`). Give it a wider `TimeRange`, so that `transform` adds the `p_timestamp` filter that prunes files. This path keeps the query timeout and the memory pool of Parseable.
-5. Build arrays without nulls, as the test source `SlicedRawSource` of `promql-rs` does: one block, an absent label as `""`. Then call `series::drop_unused_labels` and return `MemorySourceConfig::try_new_exec`.
+3. Run the plan through `crate::query::execute` (`src/query/mod.rs:503`). Give it a wider `TimeRange`, so that `transform` adds the `p_timestamp` filter that prunes files. This path keeps the query timeout and the memory pool of Parseable. The range of `p_timestamp` is the window, 30 seconds earlier at the start and 24 hours later at the end. A sample that arrives more than 24 hours after its own time is not found.
+4. Group the rows by label set in Rust, sort each series by time, and keep the last sample of two at one time. Build one `promql_engine::Series` for each label set.
+5. Give the series to `MemorySeriesSource` of `promql-rs`, and return its `select`. It cuts the samples into the shape of the engine. It applies the matchers a second time, which can only remove rows.
+
+Changed from the draft: steps 3 to 5 replace a group by `__series_hash_u64` with `array_agg` in DataFusion, and the arrays that the draft built by hand. The reasons: fewer lines, and the adapter uses only `Series::new` and `MemorySeriesSource` of the engine API. The series identity is the label set, which is the fallback that the draft named under "Risks".
+
+All `promql-rs` types stay in `src/prom/source.rs`. The other modules use its own types (`Matcher`, `Grants`, `QueryValue`), so a new `rev` changes one file.
 
 **Limits.** These are start values, kept as constants in one place. The scope returns an error at a limit. It does not cut a result.
 
@@ -169,6 +196,10 @@ AND data_point_value IS NOT NULL
 | Queries at the same time | 4 |
 | Time for one query | 30 seconds |
 | Query text | 8 KiB |
+| Values of one policy variable | 256 |
+| Delay from a sample to its ingestion | 24 hours |
+
+The constants are in the module `limits` of `src/prom/mod.rs`.
 
 ## HTTP surface
 
@@ -187,6 +218,18 @@ The scope is at the root of the server, not below the base path `/api/v1` of Par
 | `rules` | Fixed answer with no groups |
 | `query_exemplars` | Fixed error "not supported". Grafana then stops the exemplar calls. |
 
+- The scope sends a request to a handler only after the token is valid. A request without a valid token gets 401, also on the fixed endpoints.
+- `labels`, `label/{name}/values`, and `series` read the last 7 days when the request has no `start` and `end`. `metadata` always reads the last 7 days. `series` needs at least one `match[]`.
+- `metadata` gives the type `gauge` for an OTel gauge, `counter` for an OTel sum, and `unknown` for all other types.
+- Error codes:
+
+  | Status | `errorType` | Cause |
+  |---|---|---|
+  | 400 | `bad_data` | A request that is not valid |
+  | 422 | `execution` | A query that cannot run, or a limit |
+  | 503 | `timeout`, `internal` | A timeout, or an identity provider that is not available |
+  | 500 | `internal` | All other errors |
+
 - `parse_metric_selector` of the `promql-rs` parser reads each `match[]` value.
 - A metric that is not granted and a metric that does not exist give the same empty answer.
 - An error answer never contains DataFusion text.
@@ -203,6 +246,8 @@ New files:
 - `src/prom/policy.rs`: the file format, the conditions, and the expansion.
 - `src/prom/source.rs`: `scan`, the matcher expressions, and `ParseableSource`.
 - `src/prom/api.rs`: the handlers and the JSON conversion.
+- `src/prom/testdata`: a test-only RSA key for the token tests.
+- `docker-compose-prom-test.yaml` and `tests/prom`: the integration test with Keycloak and Grafana.
 
 Edits to upstream files, about 11 lines:
 
@@ -211,7 +256,7 @@ Edits to upstream files, about 11 lines:
 | `src/lib.rs` | `pub mod prom;` |
 | `src/handlers/http/modal/server.rs` | `.configure(crate::prom::configure)` as the first call on `config` in `configure_routes` |
 | `src/cli.rs` | The flattened field `prom: crate::prom::PromOptions` in `Options` |
-| `Cargo.toml` | Two `[dependencies.<name>]` tables with `git` and `rev`, at the end of the file |
+| `Cargo.toml` | Two `[dependencies.<name>]` tables (`promql-engine`, `promql-parser`) with `git` and `rev`, at the end of the file |
 
 `src/oauth/` gets no edit. A new option goes into `PromOptions`, so `src/cli.rs` gets no further edit.
 
@@ -228,6 +273,13 @@ Existing items to use again: `QUERY_SESSION`, `execute`, `Query`, `TimeRange` (`
 
 `PromOptions` in `src/prom/mod.rs` declares the three new options. The server does not mount the scope in multi-tenant mode, and not in the modes `query` and `ingest`.
 
+With a policy path, the server stops at startup in three cases:
+
+- Another option is absent.
+- `P_PROMQL_AUDIENCE` is equal to `P_OIDC_CLIENT_ID`.
+- The policy file has an error.
+ The seam has no other way to report an error, so `configure` logs the error and ends the process.
+
 ## Isolation and threats
 
 | Threat | Mitigation |
@@ -243,6 +295,7 @@ Existing items to use again: `QUERY_SESSION`, `execute`, `Query`, `TimeRange` (`
 
 ## Risks
 
+- **Engine revision.** The fork uses `promql-rs` at `ce7e57edc53008add0fc535bc8f4eea3ad060858` (HEAD on 2026-12-13). It compiles with DataFusion 56.0.0, and `cargo tree -i datafusion` shows one version.
 - **`promql-rs` is not mature.** Its first commit is from 2026-08-28. It has no release and is not on crates.io. Its README says: "Neither the engine nor the parser is complete." It passes 790 of 1,056 conformance tests. Its API changes without a compatible alias.
 - **Build.** The parser adds the grmtools crates. The dependency tree must hold only one `datafusion`. An upgrade of DataFusion in one project blocks the fork until the other project follows.
 - **Series identity.** One label set can get two hashes, for example with an explicit empty attribute. The fallback is to group by labels only.
@@ -287,6 +340,8 @@ A failure of criterion 1 or 2 stops the approach.
 6. The same token on the SQL query, on a stream endpoint, and on the Flight port gives 401.
 
 **Grafana.** "Save & test" passes. Explore shows a `rate` query. Drilldown lists only granted metrics and their label values.
+
+**Integration test.** `docker compose -f docker-compose-prom-test.yaml up --build --exit-code-from checks` runs Keycloak, Parseable, Grafana, and the script `tests/prom/checks.sh`. The script covers the end-to-end tests above with the data of `tests/prom/README.md`, and the login and the queries through Grafana. Drilldown and the comparison with a Prometheus server are not part of it.
 
 ## Open questions
 

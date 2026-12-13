@@ -1,0 +1,106 @@
+# Integration test of the Prometheus scope (`src/prom`) with Keycloak and
+# Grafana. See tests/prom/README.md.
+#
+#   docker compose -f docker-compose-prom-test.yaml up --build --exit-code-from checks
+#   docker compose -f docker-compose-prom-test.yaml down -v
+
+name: parseable-prom-test
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # All clients reach Keycloak at this address, so that each token has
+      # the same issuer.
+      KC_HOSTNAME: http://keycloak:8080
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./tests/prom/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  parseable:
+    build:
+      context: .
+      dockerfile: tests/prom/Dockerfile
+      target: parseable
+    command: ["parseable", "local-store"]
+    environment:
+      P_FS_DIR: /parseable/data
+      P_STAGING_DIR: /parseable/staging
+      P_USERNAME: parseableadmin
+      P_PASSWORD: parseableadmin
+      P_CHECK_UPDATE: "false"
+      P_SEND_ANONYMOUS_USAGE_DATA: "false"
+      P_OIDC_ISSUER: http://keycloak:8080/realms/prom-test
+      P_OIDC_CLIENT_ID: parseable
+      P_OIDC_CLIENT_SECRET: parseable-secret
+      P_PROMQL_POLICY_PATH: /etc/parseable/prom-policy.json
+      P_PROMQL_STREAM: prom_metrics
+      P_PROMQL_AUDIENCE: parseable-prom
+      RUST_LOG: warn,parseable::prom=debug
+    volumes:
+      - ./tests/prom/policy.json:/etc/parseable/prom-policy.json:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/api/v1/liveness"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  grafana:
+    image: docker.io/grafana/grafana:13.2.7
+    environment:
+      GF_SERVER_ROOT_URL: http://grafana:3000
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Editor
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: Keycloak
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: grafana-secret
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: http://keycloak:8080/realms/prom-test/protocol/openid-connect/auth
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: http://keycloak:8080/realms/prom-test/protocol/openid-connect/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: http://keycloak:8080/realms/prom-test/protocol/openid-connect/userinfo
+      GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH: preferred_username
+      GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
+      GF_AUTH_GENERIC_OAUTH_USE_REFRESH_TOKEN: "true"
+    volumes:
+      - ./tests/prom/grafana:/etc/grafana/provisioning:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      parseable:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:3000/api/health"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  checks:
+    build:
+      context: .
+      dockerfile: tests/prom/Dockerfile
+      target: checks
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      parseable:
+        condition: service_healthy
+      grafana:
+        condition: service_healthy

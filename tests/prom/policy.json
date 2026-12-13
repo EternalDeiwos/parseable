@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "rules": [
+    { "when": [], "allow": ["{guild='${/active_guild}'}"] },
+    { "when": [{ "claim": "/realm_access/roles", "contains": "metrics-admin" }],
+      "allow": ["{__name__=~'.+'}"] }
+  ]
+}
