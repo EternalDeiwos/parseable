@@ -81,7 +81,7 @@ services:
       GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
       GF_AUTH_GENERIC_OAUTH_USE_REFRESH_TOKEN: "true"
     volumes:
-      - ./tests/prom/grafana:/etc/grafana/provisioning:ro
+      - ./tests/prom/grafana-datasource.yaml:/etc/grafana/provisioning/datasources/parseable.yaml:ro
     depends_on:
       keycloak:
         condition: service_healthy

@@ -54,7 +54,7 @@ No service publishes a port to the host. All addresses are names in the Compose 
 | File | Content |
 |---|---|
 | `keycloak/prom-test-realm.json` | The realm: the user profile, the clients, and the users |
-| `grafana/datasources/parseable.yaml` | The data source `parseable-prom` at `http://parseable:8000/prom` |
+| `grafana-datasource.yaml` | The data source `parseable-prom` at `http://parseable:8000/prom` |
 | `policy.json` | The policy of the scope: the guild rule `{guild='${/active_guild}'}`, and the admin rule `{__name__=~'.+'}` for the realm role `metrics-admin` |
 | `checks.sh` | The data, the requests, and the checks |
 | `Dockerfile` | The images of Parseable and of the checks |
